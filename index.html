@@ -286,7 +286,8 @@
   <script src="vendor/three.min.js"></script>
   <script src="vendor/OrbitControls.js"></script>
   <script src="mapdata.js"></script>
-  <script src="customizations.js"></script>
+  <!-- cache-busted so freshly published names/logos always show up -->
+  <script>document.write('<script src="customizations.js?t=' + Date.now() + '"><\/script>');</script>
   <script src="app.js"></script>
 </body>
 </html>
