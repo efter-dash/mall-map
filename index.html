@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Skyline Mall — Interactive 3D Map</title>
+<style>
+  :root {
+    --ink: #1e2540;
+    --paper: #ffffff;
+    --sky: #8ed8f8;
+    --coral: #ff5d5d;
+    --lime: #6fce3e;
+    --sun: #ffd93d;
+    --chip: #f1f4fb;
+    --radius: 16px;
+    --hud-font: "Arial Rounded MT Bold", "Nunito", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: var(--hud-font);
+    background: var(--sky);
+    color: var(--ink);
+    touch-action: none;
+  }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; }
+
+  /* ---------- shared HUD pieces ---------- */
+  .card {
+    background: var(--paper);
+    border: 3px solid var(--ink);
+    border-radius: var(--radius);
+    box-shadow: 0 5px 0 var(--ink);
+  }
+  .btn {
+    font-family: var(--hud-font);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    background: var(--paper);
+    border: 3px solid var(--ink);
+    border-radius: 12px;
+    box-shadow: 0 4px 0 var(--ink);
+    padding: 9px 14px;
+    cursor: pointer;
+    user-select: none;
+    transition: transform .06s ease, box-shadow .06s ease;
+    touch-action: manipulation;
+  }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  .btn:focus-visible { outline: 3px dashed var(--coral); outline-offset: 3px; }
+  .btn.primary { background: var(--lime); }
+  .btn.danger  { background: var(--coral); color: #fff; }
+  .btn.sun     { background: var(--sun); }
+  .btn.icon    { width: 46px; height: 46px; padding: 0; font-size: 20px; display: grid; place-items: center; }
+
+  /* ---------- top bar ---------- */
+  #topbar {
+    position: fixed; top: 12px; left: 12px; right: 12px;
+    display: flex; gap: 10px; align-items: flex-start;
+    z-index: 10; pointer-events: none;
+  }
+  #topbar > * { pointer-events: auto; }
+  #title-chip {
+    padding: 8px 16px 10px;
+    background: var(--sun);
+    flex-shrink: 1; min-width: 0;
+  }
+  #title-chip h1 { font-size: 18px; letter-spacing: 1px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title-chip small { font-size: 11px; font-weight: 700; opacity: .75; letter-spacing: 2px; text-transform: uppercase; }
+  #title-chip.editable { cursor: pointer; }
+  #title-chip.editable::after { content: " ✏️"; font-size: 13px; }
+
+  #searchwrap { position: relative; margin-left: auto; width: min(300px, 46vw); }
+  #search {
+    width: 100%;
+    font-family: var(--hud-font);
+    font-size: 15px; font-weight: 700; color: var(--ink);
+    background: var(--paper);
+    border: 3px solid var(--ink); border-radius: 14px;
+    box-shadow: 0 4px 0 var(--ink);
+    padding: 11px 14px 11px 38px;
+  }
+  #search:focus { outline: none; border-color: var(--coral); }
+  #searchwrap::before {
+    content: "🔍"; position: absolute; left: 12px; top: 12px; font-size: 15px; z-index: 1;
+  }
+  #search-results {
+    position: absolute; top: 54px; left: 0; right: 0;
+    max-height: 46vh; overflow-y: auto;
+    touch-action: pan-y;
+    display: none; z-index: 11;
+  }
+  #search-results.open { display: block; }
+  .result {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; cursor: pointer;
+    border-bottom: 2px solid #e7eaf3;
+    font-size: 14px; font-weight: 700;
+  }
+  .result:last-child { border-bottom: none; }
+  .result:hover, .result:focus { background: var(--chip); }
+  .result .swatch { width: 16px; height: 16px; border-radius: 5px; border: 2px solid var(--ink); flex-shrink: 0; }
+  .result small { margin-left: auto; font-size: 11px; opacity: .6; font-weight: 700; }
+
+  /* ---------- right controls ---------- */
+  #controls {
+    position: fixed; right: 12px; top: 76px;
+    display: flex; flex-direction: column; gap: 10px; z-index: 9;
+  }
+
+  /* ---------- status / quest card ---------- */
+  #status {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(430px, calc(100vw - 24px));
+    padding: 14px 16px;
+    z-index: 10;
+  }
+  #status .step-label {
+    display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 2px;
+    text-transform: uppercase; background: var(--ink); color: #fff;
+    border-radius: 7px; padding: 3px 9px; margin-bottom: 7px;
+  }
+  #status h2 { font-size: 17px; line-height: 1.25; }
+  #status p  { font-size: 13px; margin-top: 4px; opacity: .8; font-weight: 700; }
+  #status .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
+  .chip-cat {
+    display: inline-block; font-size: 11px; font-weight: 800;
+    border: 2px solid var(--ink); border-radius: 8px; padding: 2px 8px;
+    vertical-align: 2px; margin-left: 6px;
+  }
+  #route-stats { display: flex; gap: 14px; margin-top: 9px; }
+  #route-stats .stat { text-align: center; background: var(--chip); border: 2px solid var(--ink); border-radius: 10px; padding: 6px 13px; }
+  #route-stats .stat b { display: block; font-size: 17px; }
+  #route-stats .stat span { font-size: 10px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; opacity: .7; }
+
+  /* ---------- legend ---------- */
+  #legend {
+    position: fixed; left: 12px; bottom: 16px; z-index: 8;
+    display: flex; flex-direction: column; gap: 5px;
+    padding: 10px 13px; font-size: 11px; font-weight: 800;
+  }
+  #legend .l-row { display: flex; align-items: center; gap: 7px; }
+  #legend .swatch { width: 13px; height: 13px; border-radius: 4px; border: 2px solid var(--ink); }
+  @media (max-width: 760px) { #legend { display: none; } }
+
+  /* ---------- edit bar ---------- */
+  #editbar {
+    position: fixed; left: 50%; top: 76px; transform: translateX(-50%);
+    display: none; z-index: 12;
+    padding: 10px 14px;
+    background: var(--sun);
+    text-align: center;
+    width: min(430px, calc(100vw - 24px));
+  }
+  #editbar.open { display: block; }
+  #editbar p { font-size: 13px; font-weight: 800; margin-bottom: 9px; }
+  #editbar .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  #editbar .btn { font-size: 12px; padding: 7px 11px; }
+
+  /* ---------- rename modal ---------- */
+  #modal-backdrop {
+    position: fixed; inset: 0; background: rgba(30,37,64,.45);
+    display: none; z-index: 20; align-items: center; justify-content: center;
+  }
+  #modal-backdrop.open { display: flex; }
+  #modal { width: min(360px, calc(100vw - 40px)); padding: 20px; }
+  #modal h3 { font-size: 16px; margin-bottom: 4px; }
+  #modal .sub { font-size: 12px; opacity: .7; font-weight: 700; margin-bottom: 12px; }
+  #modal input {
+    width: 100%; font-family: var(--hud-font); font-size: 16px; font-weight: 700;
+    color: var(--ink); border: 3px solid var(--ink); border-radius: 12px;
+    padding: 11px 13px; margin-bottom: 14px;
+  }
+  #modal input:focus { outline: none; border-color: var(--coral); }
+  #modal .row { display: flex; gap: 10px; justify-content: flex-end; }
+  #modal-logo .logo-row { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+  #logo-preview {
+    width: 64px; height: 64px; flex-shrink: 0;
+    border: 3px dashed #b8c0d4; border-radius: 12px;
+    display: grid; place-items: center;
+    font-size: 10px; font-weight: 800; text-transform: uppercase;
+    color: #9aa3ba; text-align: center; line-height: 1.3;
+    overflow: hidden;
+  }
+  #logo-preview img { width: 100%; height: 100%; object-fit: contain; }
+  #modal-logo .logo-btns { display: flex; flex-direction: column; gap: 8px; }
+  #modal-logo .btn { font-size: 12px; padding: 7px 11px; }
+
+  /* ---------- toast ---------- */
+  #toast {
+    position: fixed; left: 50%; top: 76px; transform: translateX(-50%) translateY(-10px);
+    background: var(--ink); color: #fff;
+    font-size: 13px; font-weight: 700;
+    border-radius: 12px; padding: 10px 18px;
+    opacity: 0; pointer-events: none; z-index: 30;
+    transition: opacity .25s ease, transform .25s ease;
+    max-width: calc(100vw - 40px); text-align: center;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ---------- first-load hint ---------- */
+  #hint {
+    position: fixed; left: 50%; bottom: 130px; transform: translateX(-50%);
+    background: rgba(30,37,64,.85); color: #fff;
+    font-size: 12px; font-weight: 700; letter-spacing: .5px;
+    border-radius: 20px; padding: 8px 16px;
+    z-index: 9; pointer-events: none;
+    transition: opacity .6s ease;
+  }
+  #hint.hide { opacity: 0; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn, #toast { transition: none; }
+  }
+  @media (max-width: 560px) {
+    #title-chip h1 { font-size: 14px; }
+    #title-chip small { font-size: 9px; }
+    #status h2 { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+  <div id="scene"></div>
+
+  <div id="topbar">
+    <div id="title-chip" class="card">
+      <small id="floor-label">First Floor</small>
+      <h1 id="mall-name">SKYLINE MALL</h1>
+    </div>
+    <div id="searchwrap">
+      <input id="search" type="text" placeholder="Find a shop…" autocomplete="off" spellcheck="false">
+      <div id="search-results" class="card"></div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button id="btn-edit"  class="btn icon" title="Edit shop names">✏️</button>
+    <button id="btn-view"  class="btn icon" title="Reset camera">🧭</button>
+  </div>
+
+  <div id="editbar" class="card">
+    <p>✏️ Edit mode — tap any shop to rename it</p>
+    <div class="row">
+      <button id="btn-export" class="btn">⬇ Export</button>
+      <button id="btn-import" class="btn">⬆ Import</button>
+      <button id="btn-resetnames" class="btn">↺ Reset names</button>
+      <button id="btn-done" class="btn primary">✔ Done</button>
+    </div>
+    <input id="file-import" type="file" accept=".json,application/json" hidden>
+  </div>
+
+  <div id="status" class="card"></div>
+
+  <div id="legend" class="card">
+    <div style="font-size:10px;letter-spacing:2px;text-transform:uppercase;opacity:.6;margin-bottom:2px">Legend</div>
+  </div>
+
+  <div id="hint">🖐 drag to spin&nbsp;&nbsp;·&nbsp;&nbsp;🤏 pinch or scroll to zoom</div>
+  <div id="toast"></div>
+
+  <div id="modal-backdrop">
+    <div id="modal" class="card">
+      <h3 id="modal-title">Rename shop</h3>
+      <div class="sub" id="modal-sub"></div>
+      <input id="modal-input" type="text" maxlength="40">
+      <div id="modal-logo" style="display:none">
+        <div class="logo-row">
+          <div id="logo-preview">no<br>logo</div>
+          <div class="logo-btns">
+            <button id="btn-logo-upload" class="btn">🖼 Upload logo</button>
+            <button id="btn-logo-remove" class="btn" style="display:none">✕ Remove</button>
+          </div>
+        </div>
+        <input id="file-logo" type="file" accept="image/*" hidden>
+      </div>
+      <div class="row">
+        <button id="modal-cancel" class="btn">Cancel</button>
+        <button id="modal-save" class="btn primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/OrbitControls.js"></script>
+  <script src="mapdata.js"></script>
+  <script src="customizations.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

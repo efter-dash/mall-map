@@ -1,0 +1,8 @@
+# Claude Code session config
+.claude/
+
+# macOS
+.DS_Store
+
+# Keep the architectural blueprint private — the app doesn't need it to run
+HQ Blueprint.png
